@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ćwiczenia: rozpisz i sprawdź</title>
+<meta name="claude:search" content="Ćwiczenia z matematyki: uczeń sam rozpisuje dodawanie i odejmowanie na rzędy, wpisuje wyniki w kolorowe klamry i kolejne linijki, a strona sprawdza odpowiedzi. Są poziomy trudności, własne przykłady i licznik punktów.">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/patrick-hand@5/index.css">
+<style>
+ *{box-sizing:border-box}
+ body{margin:0;background:#fff;color:#1e1e1e;font-family:'Patrick Hand','Comic Sans MS',cursive;padding:20px}
+ main{max-width:1200px;margin:0 auto}
+ h1{font-weight:400;margin:0 0 12px;font-size:30px}
+ .bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;font-size:22px;margin-bottom:10px}
+ input,button,select{font:inherit;font-size:22px;border:2px solid #1e1e1e;border-radius:10px;background:#fff;color:#1e1e1e;padding:5px 12px}
+ button{cursor:pointer}
+ .main{background:#366fbc;border-color:#366fbc;color:#fff}
+ .own input{width:120px;text-align:center}
+ summary{cursor:pointer;font-size:20px}
+ #task{font-size:34px;margin:14px 0 4px}
+ #msg{font-size:22px;min-height:30px;margin:6px 0}
+ #out{position:relative;overflow-x:auto}
+ svg{display:block}
+ #out input{position:absolute;padding:0;text-align:center;border-style:dashed;border-radius:8px}
+ #out input.ok{border-color:#2f8a4a;background:#e7f5ea;border-style:solid}
+ #out input.bad{border-color:#cd4239;background:#fdeceb;border-style:solid}
+ #score{margin-left:auto}
+</style>
+</head>
+<body>
+<main>
+<h1>Rozpisz i sprawdź</h1>
+<div class="bar">
+ <label>Działanie <select id="kind"><option value="+">dodawanie</option><option value="-">odejmowanie</option><option value="?">mieszane</option></select></label>
+ <label>Liczby <select id="level"><option value="2">dwucyfrowe</option><option value="3">trzycyfrowe</option><option value="4">czterocyfrowe</option></select></label>
+ <button id="new">Nowe zadanie</button>
+ <span id="score"></span>
+</div>
+<details><summary>Własny przykład</summary>
+ <div class="bar own"><input id="a" inputmode="numeric" maxlength="5" aria-label="Pierwsza liczba">
+ <select id="op" aria-label="Znak"><option value="+">+</option><option value="-">−</option></select>
+ <input id="b" inputmode="numeric" maxlength="5" aria-label="Druga liczba"><button id="own">Ćwicz</button></div>
+</details>
+<div id="task"></div>
+<div id="out"></div>
+<div id="msg" aria-live="polite"></div>
+<div class="bar">
+ <button id="check" class="main">Sprawdź</button>
+ <button id="show">Pokaż odpowiedź</button>
+</div>
+</main>
+<script>
+const BLUE='#366fbc',INK='#1e1e1e',RED='#cd4239',ORANGE='#e29134',GREEN='#2f8a4a',PURPLE='#7b4fb5',TEAL='#12808c',PINK='#c0397a',BROWN='#8a5a33';
+const PAL=[[ORANGE,RED,GREEN,PURPLE,TEAL,PINK,BROWN,BLUE],[BLUE,INK,TEAL,PINK,GREEN,ORANGE,PURPLE,RED]];
+const digits=n=>String(n).split('').reverse().map(Number);
+const T=(v,color)=>({v,color});
+
+/* Buduje listę linijek: {terms:[{v,color}], groups:[{ids:[[term,cyfra|null]], value, color, k}]} */
+function solve(a,b,op){
+  const neg = op==='-' && a<b;
+  if(neg)[a,b]=[b,a];
+  const lines=[];
+  const da=digits(a), db=digits(b), len=Math.max(da.length,db.length);
+  // linijka 1: łączymy cyfry tego samego rzędu
+  const first={terms:[T(a,BLUE),T(b,BLUE)],op,groups:[]};
+  let terms=[];
+  for(let p=0;p<len;p++){
+    const x=da[p]||0, y=db[p]||0;
+    if(!x&&!y) continue;
+    const value=(op==='+'?x+y:x-y)*10**p, color=PAL[0][p];
+    const ids=[];
+    if(p<da.length) ids.push([0,p]);
+    if(p<db.length) ids.push([1,p]);
+    first.groups.push({ids,value,color});
+    terms.unshift(T(value,color));
+  }
+  if(!terms.length) terms=[T(0,INK)];
+  lines.push(first);
+  let step=1;
+  if(op==='+'){
+    for(;;){
+      const cols={};
+      terms.forEach((t,i)=>digits(t.v).forEach((d,p)=>{(cols[p]=cols[p]||[]).push({i,p,d})}));
+      const clash=Object.values(cols).some(c=>c.filter(e=>e.d).length>1);
+      if(!clash) break;
+      const line={terms,groups:[]}, nt=[];
+      Object.keys(cols).map(Number).sort((m,n)=>m-n).forEach(p=>{
+        const value=cols[p].reduce((s,e)=>s+e.d,0)*10**p;
+        if(!value) return;
+        const color=PAL[step%2][p];
+        line.groups.push({ids:cols[p].map(e=>[e.i,e.p]),value,color});
+        nt.unshift(T(value,color));
+      });
+      lines.push(line); terms=nt; step++;
+    }
+  } else {
+    // pożyczanie: rozbijamy większy rząd, żeby dało się odjąć
+    for(;;){
+      if(terms.some(t=>t.v===0) && terms.length>1){
+        lines.push({terms,groups:[]}); terms=terms.filter(t=>t.v); continue;
+      }
+      const place=t=>String(Math.abs(t.v)).length-1, color_=p=>PAL[step%2][p];
+      // ten sam rząd z plusem i minusem (np. 90 − 50): odejmujemy
+      let m=-1, q=-1;
+      for(let i=terms.length-1;i>=0&&m<0;i--) if(terms[i].v<0){
+        q=terms.findIndex(t=>t.v>0&&place(t)===place(terms[i])); if(q>=0) m=i;
+      }
+      if(m>=0){
+        const value=terms[q].v+terms[m].v, color=color_(place(terms[m]));
+        lines.push({terms,groups:[{ids:[[q,null],[m,null]],value,color}]});
+        terms=terms.filter((t,i)=>i!==q).map(t=>t===terms[m]?T(value,color):t);
+        step++; continue;
+      }
+      let n=-1; for(let i=terms.length-1;i>=0;i--) if(terms[i].v<0){n=i;break;}
+      if(n<0) break;
+      let h=n-1; while(terms[h].v<=0) h--;
+      const d=-terms[n].v, p=String(d).length-1, ten=10**(p+1);
+      const rest=digits(terms[h].v-ten).map((x,r)=>T(x*10**r,terms[h].color)).filter(t=>t.v).reverse();
+      const before=terms.slice(0,h), between=terms.slice(h+1,n), after=terms.slice(n+1);
+      const tenT=T(ten,terms[h].color), sub=terms[n];
+      const expanded=[...before,...rest,...between,tenT,sub,...after];
+      const i1=expanded.indexOf(tenT), color=color_(p);
+      lines.push({terms,groups:[],plain:true});
+      lines.push({terms:expanded,groups:[{ids:[[i1,null],[i1+1,null]],value:ten-d,color}]});
+      terms=[...before,...rest,...between,T(ten-d,color),...after];
+      step++;
+    }
+  }
+  const result=terms.reduce((s,t)=>s+t.v,0);
+  if(terms.length>1) lines.push({terms,groups:[]});
+  lines.push({terms:[T(neg?-result:result,INK)],groups:[],final:true});
+  // usuń powtórzone linijki bez ramek
+  const sig=l=>l.terms.map(t=>t.v).join();
+  const clean=lines.filter((l,i)=>i===0||l.groups.length||l.final||sig(l)!==sig(lines[i+1]||{terms:[]}))
+    .filter((l,i,arr)=>{const q=arr[i+1];return !(i>0&&!l.groups.length&&q&&sig(q)===sig(l));});
+  // gdy wynik to jeden składnik, nie powtarzaj go
+  if(clean.length>2){const p=clean[clean.length-2],f=clean[clean.length-1];if(!p.groups.length&&sig(p)===sig(f))clean.splice(-2,1);}
+  return {lines:clean,result:neg?-result:result,neg,a,b};
+}
+
+let seed=1;
+const rnd=()=>{seed=(seed*16807)%2147483647;return seed/2147483647-.5};
+const j=(v,s=3)=>(v+rnd()*s).toFixed(1);
+const path=(d,c,w=4.5)=>`<path d="${d}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
+const text=(x,y,s,c,size=62)=>`<text x="${x}" y="${y}" fill="${c}" font-size="${size}" text-anchor="middle">${s}</text>`;
+const box=(x,y,w,h,c)=>path(`M${j(x+8)} ${j(y)} Q${j(x+w/2)} ${j(y-2)} ${j(x+w-8)} ${j(y)} Q${j(x+w)} ${j(y)} ${j(x+w)} ${j(y+10)} L${j(x+w)} ${j(y+h-10)} Q${j(x+w)} ${j(y+h)} ${j(x+w-8)} ${j(y+h)} L${j(x+8)} ${j(y+h)} Q${j(x)} ${j(y+h)} ${j(x)} ${j(y+h-10)} L${j(x)} ${j(y+10)} Q${j(x)} ${j(y)} ${j(x+8)} ${j(y)}`,c);
+const DW=40, OW=58, LV=92;
+const fmt=v=>String(v).replace('-','−');
+
+
+let task, wide=3;
+
+/* mode: 'done' (gotowe), 'groups' (uzupełnij klamry), 'terms' (przepisz linijkę) */
+function segment(line,index,boxStep,mode,vals){
+  let x=0, body=''; const fields=[];
+  if(index){ body+=text(x+OW/2,22,'=',line.final?INK:BLUE); x+=OW; }
+  const pos=[];
+  line.terms.forEach((t,i)=>{
+    const minus = index===0 ? (i===1&&line.op==='-') : t.v<0;
+    if(i>0){ body+=text(x+OW/2,20,minus?'−':'+',index===0?BLUE:INK); x+=OW; }
+    else if(t.v<0){ body+=text(x+DW/2,20,'−',t.color); x+=DW; }
+    const s=String(Math.abs(t.v)), start=x;
+    if(mode==='terms'){
+      const w=(wide+(line.final?1:0))*32+20;
+      // znak jest już narysowany, więc uczeń wpisuje samą liczbę
+      fields.push({key:'t'+i,x,y:-36,w,h:72,color:INK,answer:Math.abs(t.v),term:i});
+      x+=w;
+    } else { [...s].forEach(ch=>{ body+=text(x+DW/2,22,ch,t.color); x+=DW; }); }
+    pos.push({start,len:s.length});
+    x+=4;
+  });
+  let up=50, down=50;
+  const groups=(mode==='terms'?[]:line.groups).map((g,k)=>{
+    const boxes=g.ids.map(([i,p])=>{
+      const q=pos[i];
+      return p===null ? {x:q.start+1,w:q.len*DW-2} : {x:q.start+(q.len-1-p)*DW+2,w:DW-4};
+    }).sort((m,n)=>m.x-n.x);
+    const top=(k+boxStep)%2===0 || line.groups.length===1;
+    return {...g,k,boxes,top,level:Math.floor(k/2),cx:boxes.map(b=>b.x+b.w/2)};
+  });
+  let maxX=x, minX=0;
+  groups.forEach(g=>{
+    g.boxes.forEach(b=>body+=box(b.x,-40,b.w,80,g.color));
+    const dir=g.top?-1:1, edge=dir*48, y=dir*(92+g.level*LV);
+    g.cx.forEach(cx=>body+=path(`M${j(cx)} ${edge} L${j(cx)} ${j(y)}`,g.color));
+    const l=g.cx[0], r=g.cx[g.cx.length-1];
+    if(r>l) body+=path(`M${l} ${j(y)} Q${j((l+r)/2)} ${j(y,7)} ${r} ${j(y)}`,g.color);
+    const w=mode==='groups'?(wide+1)*30+20:fmt(g.value).length*30, half=w/2+4;
+    const others=groups.filter(o=>o!==g&&o.top===g.top&&o.level>g.level).flatMap(o=>o.cx);
+    const mid=(l+r)/2; let lx=mid;
+    for(let d=0;d<200;d+=8){ const c=[mid-d,mid+d].find(v=>others.every(o=>Math.abs(o-v)>half)); if(c!==undefined){lx=c;break;} }
+    if(mode==='groups') fields.push({key:'g'+g.k,x:lx-w/2,y:g.top?y-78:y+8,w,h:70,color:g.color,answer:g.value});
+    else body+=text(lx, g.top?y-14:y+54, fmt(g.value), g.color);
+    minX=Math.min(minX,lx-w/2); maxX=Math.max(maxX,lx+w/2);
+    const ext=92+g.level*LV+84;
+    if(g.top) up=Math.max(up,ext); else down=Math.max(down,ext);
+  });
+  return {body,fields,shift:-minX,w:maxX-minX,up,down};
+}
+
+/* ---------- przebieg zadania ---------- */
+const $=id=>document.getElementById(id);
+let score={ok:0,all:0};
+const modesFor=(l,i)=>[...(i>0?['terms']:[]),...(l.groups.length?['groups']:[])];
+function begin(a,b,op,saved){
+  const data=solve(a,b,op);
+  const stages=data.lines.flatMap((l,i)=>modesFor(l,i).map(mode=>({line:i,mode})));
+  wide=String(Math.max(a,b)).length;
+  task={a,b,op,data,stages,at:0,vals:{},mistake:false,...saved};
+  $('task').textContent=`Oblicz: ${a} ${op==='+'?'+':'−'} ${b}`;
+  say(''); draw(); 
+}
+function say(s,color=INK){$('msg').textContent=s;$('msg').style.color=color;}
+const finished=()=>task.at>=task.stages.length;
+function draw(){
+  seed=7;
+  const cur=task.stages[task.at];
+  const upto=cur?cur.line:task.data.lines.length-1;
+  let boxStep=0; const segs=[];
+  task.data.lines.slice(0,upto+1).forEach((l,i)=>{
+    segs.push(segment(l,i,boxStep,cur&&i===upto?cur.mode:'done',task.vals));
+    if(l.groups.length)boxStep++;
+  });
+  const out=$('out'), avail=Math.max(out.clientWidth,320);
+  const scale=Math.min(1,Math.max(.6,avail/900));
+  const maxW=Math.max(avail/scale-40, ...segs.map(s=>s.w+30));
+  const rows=[[]]; let w=0;
+  segs.forEach(s=>{ if(w+s.w+24>maxW&&rows[rows.length-1].length){rows.push([]);w=0;} rows[rows.length-1].push(s); w+=s.w+24; });
+  let y=0, svg='', W=0; const fields=[];
+  rows.forEach(r=>{
+    const up=Math.max(...r.map(s=>s.up)), down=Math.max(...r.map(s=>s.down));
+    const base=y+up+10; let x=20;
+    r.forEach(s=>{ const ox=x+s.shift; svg+=`<g transform="translate(${ox} ${base})">${s.body}</g>`;
+      s.fields.forEach(f=>fields.push({...f,x:f.x+ox,y:f.y+base})); x+=s.w+24; });
+    W=Math.max(W,x); y=base+down+20;
+  });
+  out.innerHTML=`<svg width="${W*scale}" height="${y*scale}" viewBox="0 0 ${W} ${y}">${svg}</svg>`;
+  fields.forEach((f,n)=>{
+    const el=document.createElement('input');
+    el.setAttribute('aria-label','Odpowiedź '+(n+1));
+    el.autocomplete='off';
+    el.inputMode=f.answer<0?'text':'numeric';
+    el.style.cssText=`left:${f.x*scale}px;top:${f.y*scale}px;width:${f.w*scale}px;height:${f.h*scale}px;font-size:${50*scale}px;color:${f.color}`;
+    el.value=task.vals[f.key]||'';
+    el.oninput=()=>{task.vals[f.key]=el.value;el.className='';};
+    el.onkeydown=e=>{ if(e.key!=='Enter')return; const all=[...out.querySelectorAll('input')], nx=all[all.indexOf(el)+1]; nx?nx.focus():check(); };
+    el.f=f; out.appendChild(el);
+  });
+  $('check').hidden=$('show').hidden=finished();
+  $('score').textContent=`Dobrze bez błędów: ${score.ok} / ${score.all}`;
+  if(!finished()&&!$('msg').textContent) say(hint());
+}
+function hint(){
+  const s=task.stages[task.at], l=task.data.lines[s.line];
+  if(s.mode==='groups') return task.op==='-' ? 'Policz to, co łączy każda klamra. Jeśli wychodzi poniżej zera, wpisz z minusem, np. -3.' : 'Policz to, co łączy każda klamra.';
+  if(l.final) return 'Teraz wpisz wynik.';
+  if(task.data.lines[s.line].groups.length && task.op==='-') return 'Przepisz działanie. Gdy trzeba, pożycz: rozbij większą liczbę, np. 50 to 40 + 10.';
+  return 'Zapisz następną linijkę.';
+}
+const read=el=>{const v=el.value.replace(/\s/g,'').replace('−','-');return /^-?\d+$/.test(v)?Number(v):null;};
+function check(){
+  const els=[...$('out').querySelectorAll('input')];
+  if(els.some(e=>read(e)===null)){say('Uzupełnij wszystkie pola liczbami.','#cd4239');return;}
+  const s=task.stages[task.at], l=task.data.lines[s.line];
+  let good=els.map(e=>read(e)===e.f.answer);
+  // przy samym dodawaniu kolejność składników jest dowolna
+  if(s.mode==='terms' && l.terms.every(t=>t.v>0)){
+    const left=l.terms.map(t=>t.v);
+    good=els.map(e=>{const k=left.indexOf(read(e)); if(k<0)return false; left.splice(k,1); return true;});
+  }
+  els.forEach((e,i)=>e.className=good[i]?'ok':'bad');
+  if(!good.every(Boolean)){task.mistake=true;say('Jeszcze nie. Popraw czerwone pola.','#cd4239');return;}
+  advance(true);
+}
+function advance(praise){
+  task.at++; task.vals={};
+  if(finished()){
+    score.all++; if(!task.mistake)score.ok++;
+    draw();
+    say(`${task.mistake?'Zadanie skończone':'Brawo, bezbłędnie'}! ${task.a} ${task.op==='+'?'+':'−'} ${task.b} = ${task.data.result}`,'#2f8a4a');
+  } else { say(''); draw(); if(praise) say('Dobrze! '+hint(),'#2f8a4a'); }
+}
+$('check').onclick=check;
+$('show').onclick=()=>{
+  task.mistake=true;
+  $('out').querySelectorAll('input').forEach(e=>{e.value=fmt(e.f.answer);task.vals[e.f.key]=e.value;e.className='ok';});
+  say('To są odpowiedzi. Kliknij „Sprawdź”, żeby iść dalej.');
+};
+function random(){
+  const n=Number($('level').value), lo=10**(n-1), pick=()=>lo+Math.floor(Math.random()*9*lo);
+  let op=$('kind').value; if(op==='?')op=Math.random()<.5?'+':'-';
+  let a=pick(), b=pick(); if(op==='-'&&a<b)[a,b]=[b,a];
+  begin(a,b,op);
+}
+$('new').onclick=$('kind').onchange=$('level').onchange=random;
+$('own').onclick=()=>{
+  const a=$('a').value.trim(), b=$('b').value.trim(), op=$('op').value;
+  if(!/^\d{1,5}$/.test(a)||!/^\d{1,5}$/.test(b)) return say('Wpisz dwie liczby (do 5 cyfr).','#cd4239');
+  if(op==='-'&&Number(a)<Number(b)) return say('Przy odejmowaniu pierwsza liczba musi być większa lub równa drugiej.','#cd4239');
+  begin(Number(a),Number(b),op);
+};
+let lastW=innerWidth;
+addEventListener('resize',()=>{if(innerWidth!==lastW){lastW=innerWidth;draw();}});
+const h=window.claude?.hot;
+h?.snapshot(()=>({a:task.a,b:task.b,op:task.op,at:task.at,vals:task.vals,mistake:task.mistake,score,kind:$('kind').value,level:$('level').value}));
+function start(d){
+  if(d&&d.a!==undefined){score=d.score;$('kind').value=d.kind;$('level').value=d.level;begin(d.a,d.b,d.op,{at:d.at,vals:d.vals,mistake:d.mistake});}
+  else begin(47,28,'+');
+}
+h?.ready?h.ready(start):start(h?.data);
+</script>
+<script src="darts.js"></script>
+</body>
+</html>
